@@ -2,14 +2,27 @@
 # Route yt-dlp to a generated local fixture. No YouTube requests or upgrades.
 set -eu
 script=$(cd "$(dirname "$0")" && pwd)/yt.sh
+case "${1:-shell}" in
+    shell) ;;
+    python) script=${script%/*}/python/yt.py ;;
+    *) echo "Usage: $0 [shell|python]" >&2; exit 2 ;;
+esac
+case "$(uname -s):$script" in
+    MINGW*:*.py|MSYS*:*.py|CYGWIN*:*.py)
+        echo 'Use py -3 python/test_yt.py on Windows.' >&2; exit 2 ;;
+esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cd "$tmp"
 real=$(command -v yt-dlp)
 export real tmp
 ffmpeg -v error -f lavfi -i color=blue:s=160x120:d=4 -f lavfi -i anullsrc=r=44100:cl=stereo:d=4 -c:a aac -c:v libx264 -pix_fmt yuv420p fixture.mp4
+uri=file://$tmp/fixture.mp4
+if command -v cygpath >/dev/null; then
+    uri=file:///$(cygpath -m "$tmp/fixture.mp4")
+fi
 cat > fixture.json <<EOF
-{"id":"test","title":"fixture","duration":4,"extractor":"generic","extractor_key":"Generic","webpage_url":"file://$tmp/fixture.mp4","url":"file://$tmp/fixture.mp4","ext":"mp4","protocol":"https","height":120,"width":160}
+{"id":"test","title":"fixture","duration":4,"extractor":"generic","extractor_key":"Generic","webpage_url":"$uri","url":"$uri","ext":"mp4","protocol":"https","height":120,"width":160}
 EOF
 cat > yt-dlp <<'EOF'
 #!/bin/sh
@@ -29,7 +42,8 @@ shift
 exec "$real" --enable-file-urls --load-info-json "$tmp/fixture.json" "$@"
 EOF
 printf '%s\n' '#!/bin/sh' 'echo "$@" > "$tmp/brew.log"' > brew
-chmod +x yt-dlp brew
+printf '%s\n' '#!/bin/sh' 'echo "$@" > "$tmp/winget.log"' > winget
+chmod +x yt-dlp brew winget
 PATH=$tmp:$PATH
 url='https://www.youtube.com/watch?v=abcdefghijk&list=example'
 count=0
@@ -37,7 +51,10 @@ check() {
     expected=$1
     shift
     status=0
-    "$script" "$@" >log 2>&1 || status=$?
+    case "$script" in
+        *.py) python3 "$script" "$@" >log 2>&1 || status=$? ;;
+        *) sh "$script" "$@" >log 2>&1 || status=$? ;;
+    esac
     if [ "$status" != "$expected" ]; then
         cat log >&2
         echo "Expected $expected, got $status for $*" >&2
@@ -65,8 +82,12 @@ check 2 -u "$url" -o video.mp4 -b 5:30.300 -e 00:05:30.300000
 check 2 -u "$url" -o video.mp4 -b 5:30.300001 -e 5:30.300
 check 2 -u "$url" -o video.mp4 -U
 [ ! -e args ] && [ ! -e brew.log ] || exit 1
-check 0 -U
-grep -qx 'upgrade yt-dlp' brew.log
+case "$(uname -s):$script" in
+    MINGW*|MSYS*|CYGWIN*) check 0 -U
+        grep -qx 'upgrade --id yt-dlp.yt-dlp --exact --source winget' winget.log ;;
+    Linux:*.py) check 3 -U ;;
+    *) check 0 -U; grep -qx 'upgrade yt-dlp' brew.log ;;
+esac
 check 0 -u "$url" -o 'my video.mp4'
 check 1 -u "$url" -o 'my video.mp4'
 check 0 -u "$url" -o clip.mkv -b 00:00:01 -e 00:00:03 -v

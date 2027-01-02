@@ -11,7 +11,7 @@ Usage: yt.sh -u URL -o FILE [-b TIME] [-e TIME] [-q HEIGHT] [-v]
   -e  End time (default end of video)
   -q  Maximum video height in pixels, e.g. 720 or 1080
   -v  Show verbose yt-dlp diagnostics
-  -U  Upgrade yt-dlp with Homebrew and exit
+  -U  Upgrade yt-dlp with WinGet or Homebrew and exit
   -h  Show this help
 HELP
 }
@@ -38,7 +38,13 @@ EOF
 }
 
 [ "$#" -gt 0 ] || { usage >&2; exit 2; }
+windows=no
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) windows=yes ;; esac
 if [ "$#" -eq 1 ] && [ "$1" = -U ]; then
+    if [ "$windows" = yes ]; then
+        command -v winget >/dev/null || fail 3 'Install App Installer to use WinGet.'
+        exec winget upgrade --id yt-dlp.yt-dlp --exact --source winget
+    fi
     command -v brew >/dev/null || fail 3 'Homebrew is required for -U.'
     exec brew upgrade yt-dlp
 fi
@@ -84,10 +90,13 @@ case "$output" in
     *.mp4|*.mkv|*.mov|*.webm) stream=v:0 ;;
     *) fail 2 'Use .mp4, .mov, .mkv, .webm or .mp3.' ;;
 esac
+if [ "$windows" = yes ]; then
+    output=$(cygpath -u "$output") || fail 1 'Invalid Windows path.'
+fi
 case "$output" in /*) ;; *) output=./$output ;; esac
 [ ! -e "$output" ] && [ ! -L "$output" ] || fail 1 "Output already exists: $output"
 for tool in yt-dlp ffmpeg ffprobe; do
-    command -v "$tool" >/dev/null || fail 3 "Missing $tool. On macOS run: brew install yt-dlp ffmpeg"
+    command -v "$tool" >/dev/null || fail 3 "Missing $tool. Install yt-dlp and FFmpeg using the setup instructions in README.md."
 done
 
 work=$(mktemp -d "${output%/*}/.yt.XXXXXXXX") || fail 1 'Cannot create staging directory beside output.'
@@ -115,6 +124,7 @@ esac
 # yt-dlp can round fractional duration filters and silently shorten the clip.
 if [ -s "$work/duration.txt" ]; then
     LC_ALL=C awk -v start="$begin_seconds" -v stop="${end_seconds:-}" '
+        { sub(/\r$/, "") }
         $1 ~ /^[0-9]+([.][0-9]+)?$/ {
             if (start+0 >= $1 || (stop != "" && stop+0 > $1)) exit 1
         }
@@ -134,6 +144,14 @@ elif ! ffmpeg -nostdin -v error -i "$1" -map 0:v:0 -map '0:a:0?' -c copy "$resul
 fi
 frames=$(ffprobe -v error -select_streams "$stream" -read_intervals '%+#1' -count_packets \
     -show_entries stream=nb_read_packets -of csv=p=0 "$result") || fail 5 'Cannot verify output.'
+# Native Windows programs emit CRLF even when launched by Git Bash.
+frames=$(printf '%s' "$frames" | tr -d '\r')
 [ "$frames" = 1 ] || fail 5 'No media packets in output.'
-ln "$result" "$output" || fail 1 'Cannot create output without overwriting another file.'
+if [ "$windows" = yes ]; then
+    # Git Bash includes GNU mv. Same-volume moves also work on exFAT.
+    mv -nT "$result" "$output" && [ ! -e "$result" ] ||
+        fail 1 'Could not move output without overwriting another file.'
+else
+    ln "$result" "$output" || fail 1 'Cannot create output without overwriting another file.'
+fi
 printf 'Saved %s\n' "$output"

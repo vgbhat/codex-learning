@@ -12,9 +12,9 @@ Count every word in a Python string or search a UTF-8 file for specific words. W
 
 ### [YouTube Downloader](youtube_downloader/)
 
-Save a video or audio-only MP3, in full or clipped to a time range with a shell script that uses yt-dlp and FFmpeg. Choose a maximum resolution and an output format.
+Save a video or audio-only MP3, in full or clipped to a time range using yt-dlp and FFmpeg. Run Python directly in Windows PowerShell or use the shell script in Git Bash, macOS or Linux. Choose a maximum resolution and an output format.
 
-[Usage and examples](youtube_downloader/README.md) · [Source code](youtube_downloader/yt.sh) · [Offline tests](youtube_downloader/test_yt.sh)
+[Usage and examples](youtube_downloader/README.md) · [Windows setup](youtube_downloader/README.md#windows-setup) · [Python](youtube_downloader/python/yt.py) · [Shell](youtube_downloader/yt.sh) · [Offline tests](youtube_downloader/test_yt.sh)
 
 ## Try Word Finder
 
@@ -37,5 +37,7 @@ python3 -m unittest discover -s word_finder -v
 Run the downloader tests with yt-dlp and FFmpeg installed.
 
 ```sh
-./youtube_downloader/test_yt.sh
+python3 youtube_downloader/python/test_yt.py
+sh youtube_downloader/test_yt.sh
+sh youtube_downloader/test_yt.sh python
 ```
